@@ -12,8 +12,12 @@ export async function getBillings(event: APIGatewayProxyEvent, ddbClient: Dynamo
                 TableName: process.env.TABLE_NAME || '',
                 Key: { id }
             }
-            const result = await DynamoSupport.callSingleOperation(ddbClient, 'get', params) as any;
-            if(!result.Items && result.Items.length === 0){
+            // `callSingleOperation(..., 'get', ...)` devuelve el GetCommandOutput
+            // crudo (`.Item`, singular) — no `.Items`. Con `.Items` esto tiraba
+            // TypeError siempre (`Cannot read properties of undefined`), y el
+            // handler lo devolvía como 500 en cada GET /billing?id=X.
+            const result = await DynamoSupport.callSingleOperation(ddbClient, 'get', params) as GetCommandOutput;
+            if(!result.Item){
                 return {
                     statusCode: 404,
                     body: JSON.stringify(`Billing with id ${id} not found`)
@@ -21,18 +25,27 @@ export async function getBillings(event: APIGatewayProxyEvent, ddbClient: Dynamo
             }
             return {
                 statusCode: 200,
-                body: JSON.stringify(result.Items)
+                body: JSON.stringify(result.Item)
             }
         }else if('fecha_emision' in event.queryStringParameters){
             const fecha_emision = event.queryStringParameters.fecha_emision;
             const role = event.queryStringParameters.role;
             const exclusiveStartKey = event.queryStringParameters.start;
             const limit = event.queryStringParameters.limit;
-            const ExpressionAttributeValues = role=='authenticated'?{':fecha_emision': fecha_emision}:{':fecha_emision': fecha_emision,':visibilidad_administrador': 0};
+            // Roles con visibilidad completa (ven los 3 documentos, incluida
+            // la Factura de Flete con montos): 'authenticated' (portal web) +
+            // los roles móviles que manejan facturación. 'propietario' y
+            // 'admin' se eliminaron como roles (fusionados en 'emisor');
+            // 'super_admin' queda como único nivel administrativo.
+            // chofer/transportista_externo quedan restringidos a
+            // visibilidad_administrador = 0 (solo GRE, sin montos).
+            const rolesVisibilidadCompleta = ['authenticated', 'emisor', 'super_admin'];
+            const visibilidadCompleta = role ? rolesVisibilidadCompleta.includes(role) : false;
+            const ExpressionAttributeValues = visibilidadCompleta?{':fecha_emision': fecha_emision}:{':fecha_emision': fecha_emision,':visibilidad_administrador': 0};
             const params: QueryCommandInput = {
                 TableName: process.env.TABLE_NAME || '',
-                IndexName: `${role=='authenticated'?'fecha_emision_index':'fecha_emision_visibilidad_administrador'}`,
-                KeyConditionExpression: `fecha_emision = :fecha_emision${role=='authenticated'? '' : ' AND visibilidad_administrador = :visibilidad_administrador'}`,
+                IndexName: `${visibilidadCompleta?'fecha_emision_index':'fecha_emision_visibilidad_administrador'}`,
+                KeyConditionExpression: `fecha_emision = :fecha_emision${visibilidadCompleta? '' : ' AND visibilidad_administrador = :visibilidad_administrador'}`,
                 ExpressionAttributeValues,
                 ScanIndexForward: true,
                 Limit: limit ? parseInt(limit) : 10

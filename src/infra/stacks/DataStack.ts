@@ -8,6 +8,9 @@ export class DataStack extends Stack {
   public readonly spacesTable: ITable;
   public readonly seriesTable: ITable;
   public readonly routesTable: ITable;
+  public readonly despachosTable: ITable;
+  public readonly remitentesTable: ITable;
+  public readonly emisoresTable: ITable;
   constructor(scope: Construct, id: string, props?: StackProps) {
     super(scope, id, props);
     const suffix = getSuffixfromStack(this);
@@ -31,6 +34,32 @@ export class DataStack extends Stack {
         type: AttributeType.STRING
       },
       tableName: `RoutesTable`
-    })     
+    })
+    this.despachosTable = new Table(this, 'DespachosTable', {
+      partitionKey: {
+        name: 'id',
+        type: AttributeType.STRING
+      },
+      tableName: `DespachosTable`
+    })
+    // Clave = RUC (numero_documento): así el lookup de credenciales al
+    // emitir la Guía Remitente es un GetItem directo, sin scan.
+    this.remitentesTable = new Table(this, 'RemitentesTable', {
+      partitionKey: {
+        name: 'numero_documento',
+        type: AttributeType.STRING
+      },
+      tableName: `RemitentesTable`
+    })
+    // Empresas transportistas/emisoras (multi-tenant). Clave = RUC
+    // (numero_documento), que es también el tenant_id: mismo valor que se
+    // configura en el atributo Cognito custom:tenant_id de cada usuario.
+    this.emisoresTable = new Table(this, 'EmisoresTable', {
+      partitionKey: {
+        name: 'numero_documento',
+        type: AttributeType.STRING
+      },
+      tableName: `EmisoresTable`
+    })
   }
 }

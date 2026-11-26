@@ -9,4 +9,6 @@ export interface IRoute{
     fecha_crea: string;
     fecha_modifica?: string;
     estado: number;
+    /** RUC de la empresa transportista dueña de esta ruta (multi-tenant) — mismo valor que despacho.tenant_id. */
+    tenant_id?: string;
 }
